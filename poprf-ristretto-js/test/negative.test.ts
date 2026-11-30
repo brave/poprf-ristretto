@@ -302,9 +302,9 @@ test('rejects non-Uint8Array inputs and info', () => {
   for (const v of [[1, 2, 3], 'abc', 42, null, undefined, new Uint16Array(2)]) {
     const x = v as unknown as Uint8Array;
     assert.throws(() => blindBatch(pk, [x], info), /expected Uint8Array/);
-    assert.throws(() => blindBatch(pk, [enc.encode('a')], x), /expected Uint8Array/);
+    assert.throws(() => blindBatch(pk, [enc.encode('a')], x), /^TypeError: "info" expected Uint8Array/);
     assert.throws(() => finalize({ ...b, inputs: [x] }), /expected Uint8Array/);
-    assert.throws(() => finalize({ ...b, info: x }), /expected Uint8Array/);
+    assert.throws(() => finalize({ ...b, info: x }), /^TypeError: "info" expected Uint8Array/);
   }
   // wasm would read a non-array's missing `.length` as an empty batch.
   assert.throws(() => blindBatch(pk, new Set([enc.encode('a')]) as unknown as Uint8Array[], info), /inputs must be an array/);

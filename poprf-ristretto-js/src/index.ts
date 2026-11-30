@@ -37,13 +37,15 @@ export function finalizeBatch(
   proof: string,
   info: Uint8Array,
 ): string[] {
+  // Key first, then arrays, as in blindBatch and wasm.
+  const pk = b64decode(publicKeyB64, 'public_key', 32);
   // Like blindBatch: a Set has no .length, so it would read as an empty batch.
   if (![inputs, states, blindedMessages, evaluatedElements].every(Array.isArray)) {
     throw new Error('finalize_batch: arrays expected');
   }
   checkLength(info, 'finalize_batch');
   const poprf = ristretto255_oprf.poprf(info);
-  const tweakedKey = deriveTweakedKey(poprf, b64decode(publicKeyB64, 'public_key', 32));
+  const tweakedKey = deriveTweakedKey(poprf, pk);
   const n = inputs.length;
   if (states.length !== n || blindedMessages.length !== n || evaluatedElements.length !== n) {
     throw new Error('finalize_batch: array length mismatch');
@@ -73,6 +75,8 @@ export function finalizeBatch(
 
 // noble's blind checks pk (rejecting the identity, RFC 9497 §3.3) and computes
 // G * HashToScalar(info) + pk; the empty-input blind itself is discarded.
+// Only pk can fail here: noble's poprf(info) checks info eagerly, and callers create
+// poprf before calling this, so the `PublicKey:` label never covers an info error.
 // Structural `poprf` type: tsc rejects ReturnType<typeof ristretto255_oprf.poprf> here.
 function deriveTweakedKey(
   poprf: { blind(input: Uint8Array, pk: Uint8Array): { tweakedKey: Uint8Array } },
