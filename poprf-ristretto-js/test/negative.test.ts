@@ -287,13 +287,23 @@ test('rejects malformed base64', () => {
   }
 });
 
-// JS-only: a huge value fails our length check, not with a stack overflow.
-test('rejects oversized base64', () => {
+// JS-only: ~100M decoded bytes abort V8 uncatchably in atob, so length is checked first.
+test('rejects oversized base64 before decoding', (t) => {
   const b = honest();
-  const huge = 'AAAA'.repeat(250_000);
-  assert.throws(() => blindBatch(huge, [], info), /^Error: public_key: /);
-  assert.throws(() => finalize({ ...b, proof: huge }), /^Error: proof: /);
-  assert.throws(() => finalize({ ...b, states: [huge] }), /^Error: state: /);
+  const atob = globalThis.atob;
+  // 88 chars = 4 * ceil(64 / 3), the longest valid field.
+  t.mock.method(globalThis, 'atob', (s: string) => {
+    if (s.length > 88) throw new Error('decoded an oversized string');
+    return atob(s);
+  });
+  // One block over each field's limit: 48 chars for 32 bytes, 92 for 64.
+  const [s48, s92] = ['AAAA'.repeat(12), 'AAAA'.repeat(23)];
+  assert.throws(() => blindBatch(s48, [], info), /^Error: public_key: expected 32 bytes, got 48 base64 chars/);
+  assert.throws(() => finalize({ ...b, pk: s48 }), /^Error: public_key: expected 32 bytes, got 48 base64/);
+  assert.throws(() => finalize({ ...b, blinded: [s48] }), /^Error: blinded: expected 32 bytes, got 48 base64/);
+  assert.throws(() => finalize({ ...b, evaluated: [s48] }), /^Error: evaluated: expected 32 bytes, got 48 base64/);
+  assert.throws(() => finalize({ ...b, proof: s92 }), /^Error: proof: expected 64 bytes, got 92 base64/);
+  assert.throws(() => finalize({ ...b, states: [s92] }), /^Error: state: expected 64 bytes, got 92 base64/);
 });
 
 // JS-only, stricter than wasm on purpose: wasm coerces array-likes.

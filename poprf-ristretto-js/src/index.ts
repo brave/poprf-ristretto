@@ -108,6 +108,8 @@ function b64decode(s: string, what: string, len: number): Uint8Array {
   if (s.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(s)) {
     throw new Error(`${what} base64: invalid encoding`);
   }
+  // Before atob: ~100M decoded bytes abort V8 uncatchably (Node 24).
+  if (s.length > 4 * Math.ceil(len / 3)) throw new Error(`${what}: expected ${len} bytes, got ${s.length} base64 chars`);
   const bytes = Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   // Non-zero trailing bits decode like zero ones; re-encoding rejects them.
   if (b64encode(bytes) !== s) throw new Error(`${what} base64: non-canonical encoding`);
