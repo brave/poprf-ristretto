@@ -311,6 +311,10 @@ test('rejects non-Uint8Array inputs and info', () => {
   for (const k of ['inputs', 'states', 'blinded', 'evaluated'] as const) {
     assert.throws(() => finalize({ ...b, [k]: new Set<unknown>(b[k]) as never }), /^Error: finalize_batch: arrays expected/);
   }
+  // Key before arrays, as in wasm: a bad key wins over a non-array.
+  const set = new Set(b.inputs) as unknown as Uint8Array[];
+  assert.throws(() => blindBatch('A', set, info), /^Error: public_key base64: /);
+  assert.throws(() => finalize({ ...b, pk: 'A', inputs: set }), /^Error: public_key base64: /);
 });
 
 // JS-only, mirrors wasm's "<name> must be string" for the string arrays.
