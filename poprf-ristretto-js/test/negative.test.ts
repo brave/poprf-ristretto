@@ -184,7 +184,7 @@ test('rejects mismatched batch array lengths', () => {
   assert.throws(() => finalize({ ...b, evaluated: [...b.evaluated, b.evaluated[0]!] }), lengthMismatch);
 });
 
-// JS-only: as above for blind; finalize by index must then pair each input with its own blind.
+// JS-only: finalize by index must then pair each input with its own blind.
 test('blinds by index, ignoring an overridden array iterator', () => {
   const inputs = [enc.encode('a'), enc.encode('b')];
   const swapped = [...inputs];
@@ -321,7 +321,7 @@ test('rejects non-Uint8Array inputs and info', () => {
   for (const k of ['inputs', 'states', 'blinded', 'evaluated'] as const) {
     assert.throws(() => finalize({ ...b, [k]: new Set<unknown>(b[k]) as never }), /^Error: finalize_batch: arrays expected/);
   }
-  // Key before arrays, as in wasm: a bad key wins over a non-array.
+  // Key base64 before arrays, as in wasm: a bad base64 key wins over a non-array.
   const set = new Set(b.inputs) as unknown as Uint8Array[];
   assert.throws(() => blindBatch('A', set, info), /^Error: public_key base64: /);
   assert.throws(() => finalize({ ...b, pk: 'A', inputs: set }), /^Error: public_key base64: /);

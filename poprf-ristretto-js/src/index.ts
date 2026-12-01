@@ -37,9 +37,9 @@ export function finalizeBatch(
   proof: string,
   info: Uint8Array,
 ): string[] {
-  // Key first, then arrays, as in blindBatch and wasm.
+  // Key base64 first, then arrays, as in blindBatch and wasm (wasm also checks the point here).
   const pk = b64decode(publicKeyB64, 'public_key', 32);
-  // Like blindBatch: a Set has no .length, so it would read as an empty batch.
+  // A Set's .length is undefined, not 0: it would slip past the empty-batch check (wasm reads 0).
   if (![inputs, states, blindedMessages, evaluatedElements].every(Array.isArray)) {
     throw new Error('finalize_batch: arrays expected');
   }
@@ -75,8 +75,8 @@ export function finalizeBatch(
 
 // noble's blind checks pk (rejecting the identity, RFC 9497 §3.3) and computes
 // G * HashToScalar(info) + pk; the empty-input blind itself is discarded.
-// Only pk can fail here: noble's poprf(info) checks info eagerly, and callers create
-// poprf before calling this, so the `PublicKey:` label never covers an info error.
+// Besides pk, only an RNG failure can surface here: noble's poprf(info) checks info eagerly,
+// and callers create poprf before calling this.
 // Structural `poprf` type: tsc rejects ReturnType<typeof ristretto255_oprf.poprf> here.
 function deriveTweakedKey(
   poprf: { blind(input: Uint8Array, pk: Uint8Array): { tweakedKey: Uint8Array } },
@@ -91,7 +91,7 @@ function deriveTweakedKey(
 
 // RFC 9497 §5.1: input and info must be shorter than 2^16 - 1 bytes; noble admits 2^16 - 1.
 function checkLength(bytes: Uint8Array, what: string): void {
-  // `?.`: non-bytes fall through to noble's own type check.
+  // `?.`: non-bytes fall through to noble's type check (unless .length >= 0xffff).
   if (bytes?.length >= 0xffff) throw new Error(`${what}: input or info length must be smaller than 2^16 - 1 bytes`);
 }
 
