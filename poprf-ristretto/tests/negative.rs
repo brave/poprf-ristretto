@@ -316,7 +316,9 @@ fn blind_evaluate_rejects_inverse_zero() {
     // The scalar `m` is HashToScalar(framedInfo) under the DST
     // "HashToScalar-OPRFV1-\x02-ristretto255-SHA512". Replicate the derivation
     // here without using internal crate helpers.
-    use elliptic_curve::hash2curve::{ExpandMsg, ExpandMsgXmd, Expander};
+    use core::num::NonZero;
+    use digest::typenum::U16;
+    use hash2curve::{ExpandMsg, ExpandMsgXmd, Expander};
     use sha2::Sha512;
 
     let ctx: &[u8] = b"OPRFV1-\x02-ristretto255-SHA512";
@@ -329,9 +331,13 @@ fn blind_evaluate_rejects_inverse_zero() {
 
     let mut uniform = [0u8; 64];
     let dsts = [dst.as_slice()];
-    let mut expander =
-        <ExpandMsgXmd<Sha512> as ExpandMsg<'_>>::expand_message(&[&framed], &dsts, 64).unwrap();
-    expander.fill_bytes(&mut uniform);
+    let mut expander = <ExpandMsgXmd<Sha512> as ExpandMsg<U16>>::expand_message(
+        &[&framed],
+        &dsts,
+        NonZero::new(64).unwrap(),
+    )
+    .unwrap();
+    expander.fill_bytes(&mut uniform).unwrap();
     let m = Scalar::from_bytes_mod_order_wide(&uniform);
 
     // sk = -m; serialize and reconstitute through SecretKey::from_bytes.
@@ -514,11 +520,9 @@ fn rejects_oversized_input_and_info() {
 
 // ── finalize_batch tweakedKey consistency ────────────────────────────────────
 
-/// `finalize_batch` must reject `PoprfBlindState` slices whose `tweakedKey`s
-/// disagree. Such a batch can only arise from a buggy caller mixing states
-/// produced for different `info` values into one batch; if accepted it would
-/// pass DLEQ verification against `states[0]`'s tweakedKey but produce
-/// silently incorrect outputs for the divergent entries.
+/// `finalize_batch` must reject a batch mixing states blinded under different
+/// `info` values: the divergent entries would yield outputs the server never
+/// matches.
 #[test]
 fn finalize_batch_rejects_mismatched_tweaked_key() {
     let server = PoprfServer::generate(&mut OsRng);
@@ -528,7 +532,7 @@ fn finalize_batch_rejects_mismatched_tweaked_key() {
     let info_b = b"info-b";
 
     // Produce a valid batch of size 1 under info_a so the DLEQ proof matches
-    // states[0]'s tweakedKey.
+    // info_a's tweakedKey.
     let (state_a, blinded_a) = client.blind(b"alpha", info_a, &mut OsRng).unwrap();
     let (evaluated_a, proof_a) = server
         .blind_evaluate(&mut OsRng, &blinded_a, info_a)
@@ -536,7 +540,7 @@ fn finalize_batch_rejects_mismatched_tweaked_key() {
 
     // Build a divergent state under info_b. The blinded/evaluated pair is
     // irrelevant to the consistency check — we want to hit InconsistentState
-    // before any crypto runs.
+    // before DLEQ verification.
     let (state_b, blinded_b) = client.blind(b"beta", info_b, &mut OsRng).unwrap();
     let (evaluated_b, _) = server
         .blind_evaluate(&mut OsRng, &blinded_b, info_b)
@@ -557,6 +561,53 @@ fn finalize_batch_rejects_mismatched_tweaked_key() {
         Error::InconsistentState,
         "mismatched tweakedKey not detected"
     );
+}
+
+/// Finalizing with a different `info` or public key than at `blind` must be
+/// rejected: another `info` would yield outputs the server's `Evaluate` never
+/// matches, and another key would not be checked against the proof.
+#[test]
+fn finalize_rejects_info_or_key_other_than_at_blind() {
+    let server = PoprfServer::generate(&mut OsRng);
+    let client = PoprfClient::new(server.public_key());
+    let other = PoprfClient::new(PoprfServer::generate(&mut OsRng).public_key());
+    let info = b"info-a";
+
+    let (state, blinded) = client.blind(b"alpha", info, &mut OsRng).unwrap();
+    let (evaluated, proof) = server.blind_evaluate(&mut OsRng, &blinded, info).unwrap();
+    // Control: the honest finalize succeeds.
+    client
+        .finalize(b"alpha", &state, &evaluated, &blinded, &proof, info)
+        .unwrap();
+
+    for (c, i, what) in [
+        (&client, &b"info-b"[..], "info"),
+        (&other, &info[..], "public key"),
+    ] {
+        let err = c
+            .finalize(b"alpha", &state, &evaluated, &blinded, &proof, i)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            Error::InconsistentState,
+            "finalize: other {what} not detected"
+        );
+        let err = c
+            .finalize_batch(
+                &[b"alpha".as_ref()],
+                core::slice::from_ref(&state),
+                core::slice::from_ref(&evaluated),
+                core::slice::from_ref(&blinded),
+                &proof,
+                i,
+            )
+            .unwrap_err();
+        assert_eq!(
+            err,
+            Error::InconsistentState,
+            "finalize_batch: other {what} not detected"
+        );
+    }
 }
 
 /// Maximum permitted size (`2^16 - 2`) must be accepted on all entry points.
